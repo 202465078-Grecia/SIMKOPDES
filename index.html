@@ -1,0 +1,1882 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f4f7f6" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Prototype formulir pendaftaran SIMKOPDES dengan bantuan Smart OCR." />
+  <title>SIMKOPDES | Informasi Data Diri</title>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+  <style>
+    :root {
+      --teal: #075b63;
+      --teal-dark: #064b53;
+      --teal-soft: #e9f3f2;
+      --canvas: #f3f6f5;
+      --white: #fff;
+      --ink: #11191a;
+      --muted: #5d6967;
+      --line: #e8edeb;
+      --red: #df5757;
+      --shadow: 0 12px 38px rgba(13, 57, 58, .09);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .page-shell {
+      position: relative;
+      width: min(100%, 760px);
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 26px 38px 156px;
+      overflow: hidden;
+      background: linear-gradient(145deg, #f8faf9 0%, #f0f4f2 100%);
+    }
+    .decor {
+      position: absolute;
+      top: -54px;
+      right: -18px;
+      width: 245px;
+      height: 250px;
+      opacity: .58;
+      pointer-events: none;
+    }
+    .decor span {
+      position: absolute;
+      width: 98px;
+      height: 98px;
+      border: 1px solid #dce7e4;
+      border-radius: 15px;
+      transform: rotate(1deg);
+    }
+    .decor span:nth-child(1) { top: 0; right: 94px; }
+    .decor span:nth-child(2) { top: 0; right: -4px; }
+    .decor span:nth-child(3) { top: 98px; right: 94px; }
+    .decor span:nth-child(4) { top: 98px; right: -4px; }
+    .decor span:nth-child(5) { top: 196px; right: 94px; }
+    .top-area { position: relative; z-index: 1; }
+    .back-button {
+      display: inline-grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      margin: 4px 0 8px -8px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--ink);
+      font-size: 30px;
+      font-weight: 300;
+      line-height: 1;
+    }
+    .back-button:hover { background: rgba(4, 75, 83, .06); }
+    h1 {
+      margin: 0 0 24px;
+      font-size: clamp(29px, 6vw, 46px);
+      line-height: 1.14;
+      letter-spacing: -1.7px;
+      font-weight: 760;
+    }
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+    .step-item { min-width: 0; color: #b8bfbd; }
+    .step-label {
+      display: block;
+      margin-bottom: 17px;
+      overflow: hidden;
+      color: inherit;
+      font-size: clamp(10px, 2.6vw, 18px);
+      font-weight: 550;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .step-line {
+      display: block;
+      height: 5px;
+      border-radius: 10px;
+      background: #c8cecc;
+    }
+    .step-item.active { color: var(--teal-dark); }
+    .step-item.active .step-line { background: var(--teal); }
+    .step-item.done { color: #528d89; }
+    .step-item.done .step-line { background: #7aa9a4; }
+    .form-panel { position: relative; z-index: 1; }
+    .step-content { display: none; animation: fadeIn .22s ease; }
+    .step-content.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    .field { margin: 0 0 27px; }
+    .field label, .field-label {
+      display: block;
+      margin-bottom: 15px;
+      color: #161d1e;
+      font-size: clamp(16px, 3vw, 21px);
+      font-weight: 450;
+    }
+    .required { color: var(--red); font-weight: 700; }
+    .input {
+      display: block;
+      width: 100%;
+      min-height: 90px;
+      padding: 0 25px;
+      border: 1px solid #e5ebea;
+      border-radius: 16px;
+      outline: none;
+      background: var(--white);
+      color: var(--ink);
+      font-size: clamp(16px, 3vw, 21px);
+      box-shadow: 0 2px 4px rgba(0,0,0,.012);
+      transition: border-color .18s, box-shadow .18s;
+    }
+    .input::placeholder { color: #a5acab; opacity: 1; }
+    .input:focus { border-color: #5f9b9b; box-shadow: 0 0 0 4px rgba(7,91,99,.08); }
+    textarea.input { min-height: 112px; padding-top: 18px; resize: vertical; }
+    .check-button {
+      display: block;
+      width: 100%;
+      min-height: 90px;
+      margin-top: 22px;
+      border: 0;
+      border-radius: 17px;
+      background: linear-gradient(110deg, #28717a, #00515a);
+      color: #fff;
+      font-size: clamp(18px, 3.5vw, 25px);
+      font-weight: 650;
+      box-shadow: 0 6px 12px rgba(0,75,82,.09);
+      transition: transform .15s, filter .15s;
+    }
+    .check-button:hover, .next-button:hover { filter: brightness(1.05); }
+    .check-button:active, .next-button:active { transform: translateY(1px); }
+    .gender-options { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 1px 0 0; }
+    .radio-option { display: flex; align-items: center; gap: 13px; min-height: 37px; font-size: clamp(16px, 3vw, 21px); cursor: pointer; }
+    .radio-option input { width: 25px; height: 25px; margin: 0; accent-color: var(--teal); }
+    .phone-wrap { display: grid; grid-template-columns: 96px 1fr; min-height: 90px; overflow: hidden; border: 1px solid #e5ebea; border-radius: 16px; background: var(--white); }
+    .phone-prefix { display: grid; place-items: center; border-right: 1px solid #e3e9e7; background: #edf5f4; color: #162223; font-size: 21px; font-weight: 600; }
+    .phone-wrap .input { min-height: 88px; border: 0; border-radius: 0; box-shadow: none; }
+    .field-note { margin: 9px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .ocr-link-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: -33px 0 27px; }
+    .ocr-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 13px;
+      border: 1px solid #d6e6e3;
+      border-radius: 10px;
+      background: #f2f8f6;
+      color: var(--teal-dark);
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .ocr-link:hover { background: #e8f3f1; }
+    .ocr-status { display: none; width: 100%; margin-top: 2px; color: #52736e; font-size: 12px; line-height: 1.5; }
+    .ocr-status.show { display: block; }
+    .notice {
+      margin-top: 10px;
+      padding: 13px 15px;
+      border: 1px solid #e4eee9;
+      border-radius: 12px;
+      background: #f5faf7;
+      color: #657873;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .bottom-bar {
+      position: fixed;
+      z-index: 10;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      display: flex;
+      justify-content: center;
+      padding: 17px 20px calc(24px + env(safe-area-inset-bottom));
+      border-top: 1px solid rgba(225,233,230,.72);
+      border-radius: 28px 28px 0 0;
+      background: rgba(255,255,255,.94);
+      box-shadow: 0 -8px 25px rgba(29, 62, 57, .06);
+      backdrop-filter: blur(12px);
+    }
+    .bottom-inner { display: flex; gap: 12px; width: min(100%, 684px); }
+    .next-button {
+      flex: 1;
+      min-height: 62px;
+      border: 0;
+      border-radius: 17px;
+      background: linear-gradient(110deg, #28717a, #00515a);
+      color: #fff;
+      font-size: clamp(17px, 3vw, 21px);
+      font-weight: 650;
+      box-shadow: 0 6px 12px rgba(0,75,82,.09);
+    }
+    .prev-button {
+      display: none;
+      min-width: 120px;
+      border: 1px solid #d9e4e1;
+      border-radius: 15px;
+      background: #fff;
+      color: var(--teal-dark);
+      font-size: 16px;
+      font-weight: 650;
+    }
+    .prev-button.show { display: block; }
+    .message { display: none; margin: 15px 0 0; padding: 13px 15px; border-radius: 11px; background: #fff5e8; color: #8b6428; font-size: 13px; line-height: 1.5; }
+    .message.show { display: block; }
+    .message.error { background: #fff0ef; color: #a53e39; }
+    .complete-card { display: none; margin-top: 24px; padding: 22px; border: 1px solid #dcebe3; border-radius: 15px; background: #f4faf6; }
+    .complete-card.show { display: block; }
+    .complete-card h2 { margin: 0 0 8px; color: var(--teal-dark); font-size: 22px; }
+    .complete-card p { margin: 0; color: #667772; font-size: 14px; line-height: 1.6; }
+    .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; margin-top: 18px; }
+    .summary-item { padding: 12px; border-radius: 10px; background: white; }
+    .summary-item small { display: block; color: var(--muted); font-size: 11px; }
+    .summary-item strong { display: block; margin-top: 4px; overflow-wrap: anywhere; font-size: 14px; }
+    .footnote { margin-top: 26px; color: #9aa4a1; font-size: 11px; text-align: center; }
+
+    .upload-card {
+      padding: 20px;
+      border: 1px solid #e1eae7;
+      border-radius: 18px;
+      background: rgba(255,255,255,.82);
+      box-shadow: 0 5px 18px rgba(13,57,58,.035);
+    }
+    .upload-zone {
+      display: flex;
+      min-height: 250px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 24px;
+      border: 2px dashed #9dbdb7;
+      border-radius: 15px;
+      background: #f7fbfa;
+      color: var(--teal-dark);
+      text-align: center;
+      cursor: pointer;
+      transition: .18s ease;
+    }
+    .upload-zone:hover, .upload-zone.dragover { background: #edf7f5; border-color: var(--teal); }
+    .upload-icon {
+      display: grid;
+      width: 66px;
+      height: 66px;
+      place-items: center;
+      border-radius: 20px;
+      background: #e3f0ee;
+      font-size: 30px;
+    }
+    .upload-zone strong { font-size: 18px; }
+    .upload-zone small { max-width: 330px; color: #84928e; font-size: 13px; line-height: 1.5; }
+    .upload-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+    .secondary-button, .scan-button {
+      min-height: 58px;
+      padding: 10px 14px;
+      border: 1px solid #d7e5e1;
+      border-radius: 13px;
+      background: #fff;
+      color: var(--teal-dark);
+      font-size: 15px;
+      font-weight: 650;
+    }
+    .scan-button { border: 0; background: linear-gradient(110deg, #28717a, #00515a); color: #fff; }
+    .scan-button:disabled { cursor: wait; opacity: .65; }
+    .secondary-button:disabled { cursor: not-allowed; opacity: .5; }
+    .ocr-status { margin-top: 15px; padding: 12px 14px; border-radius: 11px; background: #eef6f3; color: #426d63; }
+    .ocr-status.error { background: #fff0ef; color: #a53e39; }
+    .raw-panel { margin-top: 16px; padding: 15px; border: 1px solid #e4ece9; border-radius: 12px; background: #fbfcfb; }
+    .raw-panel summary { color: var(--teal-dark); font-size: 14px; font-weight: 650; cursor: pointer; }
+    .raw-panel pre { max-height: 230px; overflow: auto; margin: 12px 0 0; padding: 12px; border-radius: 9px; background: #f2f5f4; color: #52615d; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .ocr-result-note { margin: 15px 0 24px; padding: 13px 15px; border-radius: 12px; background: #f3f8f5; color: #657873; font-size: 13px; line-height: 1.6; }
+    .required-note { margin: -27px 0 26px; color: #84918d; font-size: 12px; }
+    @media (max-width: 560px) {
+      .upload-card { padding: 14px; }
+      .upload-zone { min-height: 220px; padding: 18px; }
+      .upload-actions { grid-template-columns: 1fr; }
+      .secondary-button, .scan-button { min-height: 58px; }
+    }
+
+    @media (min-width: 900px) {
+      body { padding: 24px 0; }
+      .page-shell { min-height: calc(100vh - 48px); border: 1px solid #e7eeeb; border-radius: 25px; box-shadow: var(--shadow); }
+      .bottom-bar { position: fixed; }
+    }
+    @media (max-width: 560px) {
+      .page-shell { padding: 20px 20px 145px; }
+      .back-button { margin-top: 0; margin-bottom: 4px; }
+      h1 { margin-bottom: 20px; }
+      .stepper { gap: 8px; margin-bottom: 24px; }
+      .step-label { margin-bottom: 14px; font-size: 12px; }
+      .field { margin-bottom: 23px; }
+      .field label, .field-label { margin-bottom: 12px; font-size: 17px; }
+      .input, .phone-wrap, .check-button { min-height: 72px; border-radius: 14px; }
+      .phone-wrap .input { min-height: 70px; }
+      .phone-prefix { font-size: 18px; }
+      .check-button { margin-top: 17px; font-size: 20px; }
+      .gender-options { gap: 10px; }
+      .radio-option { gap: 8px; font-size: 16px; }
+      .radio-option input { width: 22px; height: 22px; }
+      .bottom-bar { padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); }
+      .next-button { min-height: 58px; font-size: 18px; }
+      .summary { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 360px) {
+      .page-shell { padding-right: 16px; padding-left: 16px; }
+      .stepper { gap: 5px; }
+      .step-label { font-size: 10px; }
+      .gender-options { grid-template-columns: 1fr; }
+    }
+    .crop-box { display: none; margin-top: 16px; }
+    .crop-box.show { display: block; }
+    #cropCanvas { display: block; width: 100%; border-radius: 10px; touch-action: none; cursor: grab; }
+    .input.needs-check { border-color: #e0a526; background: #fffaf0; }
+    .field.flagged .gender-options { outline: 2px solid #e0a526; outline-offset: 6px; border-radius: 12px; }
+    .ocr-result-note.attention { background: #fff6df; color: #5e4300; }
+    .confirm { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.5; cursor: pointer; }
+    .confirm input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--teal); }
+    .camera-button { display: block; width: 100%; margin-top: 12px; }
+    .has-image .upload-zone, .has-image .camera-button { display: none; }
+    .ocr-status { position: sticky; bottom: 110px; }
+    .skip-button { width: 100%; margin-top: 10px; }
+    .skip-button[hidden] { display: none; }
+    :focus-visible { outline: 3px solid #1b7f8a; outline-offset: 2px; }
+    .input[aria-invalid="true"] { border-color: var(--red); background: #fff7f7; }
+    .ktp-ref { margin: 0 0 24px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--white); }
+    .ktp-ref[hidden] { display: none; }
+    .ktp-ref-btn { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; background: #eef3f1; overflow: hidden; }
+    .ktp-ref-btn img { display: block; width: 100%; max-height: 260px; object-fit: contain; }
+    .ktp-ref-zoom { position: absolute; right: 8px; bottom: 8px; padding: 7px 14px; border-radius: 999px; background: rgba(6, 75, 83, .94); color: #fff; font-size: 13px; font-weight: 650; }
+    .ktp-ref figcaption { margin: 10px 2px 0; color: #52605d; font-size: 13px; line-height: 1.5; }
+    .ktp-dialog { width: min(96vw, 1100px); max-height: 94vh; padding: 0; border: 0; border-radius: 16px; background: #fff; overflow: hidden; }
+    .ktp-dialog::backdrop { background: rgba(8, 24, 26, .72); }
+    .ktp-dialog-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 650; }
+    .ktp-dialog-bar button { min-height: 44px; padding: 0 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-weight: 650; }
+    .ktp-scroll { overflow: auto; max-height: calc(94vh - 66px); touch-action: pan-x pan-y pinch-zoom; }
+    .ktp-scroll img { display: block; width: 100%; min-width: 640px; }
+    .link-button { display: inline-block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--teal); font-weight: 650; text-decoration: underline; }
+    .link-button[hidden] { display: none; }
+
+    /* ===== Sistem tata letak: jarak kelipatan 4/8 px, satu skala huruf, kontras AA ===== */
+    :root { --r: 12px; --gap: 20px; --h: 52px; }
+    .page-shell { padding: 24px 24px 140px; }
+    @media (min-width: 900px) { .page-shell { padding: 32px 44px 140px; } }
+    .back-button { width: 44px; height: 44px; margin: 0 0 8px -10px; }
+    h1 { margin: 0 0 20px; font-size: clamp(26px, 5vw, 34px); line-height: 1.2; letter-spacing: -.02em; }
+    .stepper { gap: 8px; margin-bottom: 24px; }
+    .step-label { margin-bottom: 8px; font-size: clamp(11px, 2.9vw, 14px); }
+    .step-line { height: 4px; }
+    .step-item { color: #6b7775; }
+    .step-item.done { color: #3f7a75; }
+    .group { margin: 0 0 20px; padding: 20px 20px 4px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.7); }
+    .group-title { margin: 0 0 16px; color: var(--teal-dark); font-size: 15px; font-weight: 700; letter-spacing: 0; }
+    .field { margin: 0 0 var(--gap); }
+    .field label, .field-label { margin-bottom: 8px; font-size: 15px; font-weight: 600; line-height: 1.4; }
+    .input { min-height: var(--h); padding: 0 16px; border-radius: var(--r); font-size: 16px; scroll-margin-top: 96px; }
+    .input::placeholder { color: #7d8886; }
+    textarea.input { min-height: 96px; padding: 14px 16px; line-height: 1.5; }
+    .phone-wrap { grid-template-columns: 72px 1fr; min-height: var(--h); border-radius: var(--r); }
+    .phone-wrap .input { min-height: calc(var(--h) - 2px); }
+    .phone-prefix { font-size: 16px; }
+    .gender-options { gap: 12px; padding: 0; }
+    .field .radio-option { display: flex; align-items: center; margin: 0; font-weight: 400; }
+    .radio-option { min-height: var(--h); padding: 0 16px; border: 1px solid #e5ebea; border-radius: var(--r); background: var(--white); font-size: 16px; }
+    .field .radio-option:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); font-weight: 600; }
+    .radio-option input { flex: none; width: 22px; height: 22px; }
+    h1#pageTitle:focus { outline: none; }
+    .field-note { margin: 6px 2px 0; font-size: 13px; }
+    .field-note.error { color: #b3443d; }
+    .field-note[hidden] { display: none; }
+    .ocr-result-note { margin: 0 0 20px; padding: 14px 16px; font-size: 14px; line-height: 1.55; color: #4f625d; }
+    .ocr-result-note.attention { color: #5e4300; }
+    .link-button { display: block; min-height: 44px; margin-top: 4px; font-size: 14px; }
+    .ktp-ref { margin-bottom: 20px; }
+    .confirm { margin: 0 0 20px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--white); font-size: 15px; }
+    .required-note { margin: 0 0 16px; color: #52605d; font-size: 14px; line-height: 1.5; }
+    .ocr-link-row { margin: 0 0 20px; }
+    .upload-card { padding: 16px; }
+    .upload-zone { min-height: 220px; }
+    .upload-zone small { color: #5f6d6a; }
+    .upload-actions { margin-top: 12px; }
+    .secondary-button, .scan-button { min-height: var(--h); border-radius: var(--r); font-size: 15px; }
+    .ocr-status { margin-top: 12px; font-size: 13px; }
+    .notice, .message { font-size: 13px; }
+    .message { margin-top: 16px; }
+    .check-button { min-height: var(--h); margin-top: 16px; border-radius: var(--r); font-size: 16px; }
+    .bottom-bar { padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
+    .bottom-inner { width: min(100%, 672px); }
+    .next-button { min-height: 56px; border-radius: var(--r); font-size: 17px; }
+    .prev-button { min-width: 112px; min-height: 56px; border-radius: var(--r); font-size: 15px; }
+    .summary-item small { font-size: 12px; color: #5d6967; }
+    .summary-item strong { font-size: 15px; }
+    .footnote { margin-top: 24px; color: #6b7775; font-size: 12px; }
+    @media (max-width: 560px) {
+      .page-shell { padding: 16px 16px 132px; }
+      .group { padding: 16px 16px 0; }
+      .input, .phone-wrap, .check-button { min-height: var(--h); border-radius: var(--r); }
+      .phone-wrap .input { min-height: calc(var(--h) - 2px); }
+      .field label, .field-label { margin-bottom: 8px; font-size: 15px; }
+      .gender-options { gap: 8px; }
+      .radio-option { gap: 10px; font-size: 16px; }
+      .next-button { min-height: 56px; font-size: 17px; }
+      .check-button { margin-top: 16px; font-size: 16px; }
+      h1 { margin-bottom: 16px; }
+      .stepper { margin-bottom: 20px; }
+    }
+    @media (max-width: 360px) { .gender-options { grid-template-columns: 1fr 1fr; } .radio-option { padding: 0 12px; } }
+
+    /* ===== Kompatibilitas iOS Safari dan Chrome Android ===== */
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+    body { min-height: 100vh; min-height: 100dvh; }
+    .page-shell { min-height: 100vh; min-height: 100dvh; }
+    button, label, summary, .upload-zone { touch-action: manipulation; }
+    input.input, textarea.input { -webkit-appearance: none; appearance: none; }
+    .bottom-bar { -webkit-backdrop-filter: blur(12px); }
+    .input, .phone-wrap, .radio-option { -webkit-tap-highlight-color: transparent; }
+    .ktp-dialog { max-height: 94vh; max-height: 94dvh; }
+    .ktp-scroll { max-height: calc(94vh - 66px); max-height: calc(94dvh - 66px); -webkit-overflow-scrolling: touch; }
+    select.input { -webkit-appearance: menulist; appearance: auto; }
+  </style>
+</head>
+<body>
+  <main class="page-shell">
+    <div class="decor" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+
+    <header class="top-area">
+      <button class="back-button" id="backTop" type="button" aria-label="Kembali">←</button>
+      <h1 id="pageTitle">Masukkan KTP</h1>
+      <nav class="stepper" aria-label="Tahapan formulir">
+        <div class="step-item active" data-step-indicator="0"><span class="step-label">1. KTP</span><span class="step-line"></span></div>
+        <div class="step-item" data-step-indicator="1"><span class="step-label">2. Personal</span><span class="step-line"></span></div>
+        <div class="step-item" data-step-indicator="2"><span class="step-label">3. Akun</span><span class="step-line"></span></div>
+        <div class="step-item" data-step-indicator="3"><span class="step-label">4. Koperasi</span><span class="step-line"></span></div>
+      </nav>
+    </header>
+
+    <form class="form-panel" id="registrationForm" novalidate>
+      <section class="step-content active" data-step="0" aria-label="Unggah KTP">
+        <p class="required-note">Langkah pertama: unggah atau foto KTP agar data diri dapat dibantu terisi otomatis.</p>
+        <div class="upload-card" id="uploadCard">
+          <label class="upload-zone" id="uploadZone" for="ocrFile">
+            <span class="upload-icon" aria-hidden="true">▧</span>
+            <strong>Pilih foto KTP dari perangkat</strong>
+            <small>Gunakan gambar JPG atau PNG. Pastikan seluruh bagian kartu terlihat jelas dan tidak terpotong.</small>
+            <span class="ocr-link">Pilih gambar KTP</span>
+          </label>
+          <input id="ocrFile" type="file" accept="image/png,image/jpeg" hidden />
+          <input id="cameraFile" type="file" accept="image/png,image/jpeg" capture="environment" hidden />
+          <button type="button" class="scan-button camera-button" id="cameraButton">Ambil foto dengan kamera</button>
+          <div class="crop-box" id="cropBox">
+            <canvas id="cropCanvas" aria-label="Pratinjau KTP dengan empat titik sudut"></canvas>
+            <p class="field-note">Geser keempat titik kuning tepat ke sudut KTP, dengan tulisan menghadap tegak.</p>
+            <button type="button" class="secondary-button" id="rotateButton">Putar 90°</button>
+          </div>
+          <div class="upload-actions">
+            <button type="button" class="secondary-button" id="changeKtpButton" disabled>Ganti gambar</button>
+            <button type="button" class="scan-button" id="runOcrButton" disabled>Baca Data KTP</button>
+          </div>
+          <div class="ocr-status show" id="ocrStatus" role="status">Belum ada gambar dipilih.</div>
+          <button type="button" class="secondary-button skip-button" id="skipButton" hidden>Isi manual saja, tanpa menunggu</button>
+          <details class="raw-panel">
+            <summary>Lihat teks hasil OCR</summary>
+            <pre id="rawTextValue">Hasil teks akan muncul setelah KTP diproses.</pre>
+          </details>
+        </div>
+        <div class="notice">Hasil OCR hanya pembacaan awal dan harus diperiksa kembali pada langkah Data Personal.</div>
+      </section>
+
+      <section class="step-content" data-step="1" aria-label="Data personal">
+        <div class="ocr-result-note" id="personalOcrNote" aria-live="polite">
+          <span id="personalOcrText">Data dari KTP akan muncul di sini setelah proses pemindaian. Periksa dan koreksi semua kolom sebelum melanjutkan.</span>
+          <button type="button" class="link-button" id="jumpCheck" hidden>Ke kolom pertama yang perlu dicek</button>
+        </div>
+        <figure class="ktp-ref" id="ktpRef" hidden>
+          <button type="button" class="ktp-ref-btn" id="ktpOpen" aria-haspopup="dialog" aria-label="Perbesar gambar KTP">
+            <img id="cardPreview" alt="KTP hasil pemindaian, acuan untuk memeriksa data" />
+            <span class="ktp-ref-zoom" aria-hidden="true">Perbesar</span>
+          </button>
+          <figcaption>Gambar KTP Anda. Cocokkan setiap kolom di bawah dengan gambar ini.</figcaption>
+        </figure>
+
+<section class="group" aria-labelledby="g-nik"><h2 class="group-title" id="g-nik">Identitas</h2>
+
+        <div class="field">
+          <label for="nik">NIK <span class="required">*</span></label>
+          <input class="input" id="nik" name="nik" type="text" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="Masukkan NIK" required />
+          <p class="field-note error" id="nikFeedback" role="status" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="nama">Nama Lengkap <span class="required">*</span></label>
+          <input class="input" id="nama" name="nama" type="text" autocomplete="name" placeholder="Masukkan nama lengkap" required />
+        </div>
+
+        <div class="field">
+          <label for="ttl">Tempat, Tanggal Lahir <span class="required">*</span></label>
+          <input class="input" id="ttl" name="ttl" type="text" autocomplete="off" placeholder="Contoh: JAKARTA, 17-08-1990" required />
+        </div>
+
+        <div class="field" id="genderField">
+          <span class="field-label">Jenis Kelamin <span class="required">*</span></span>
+          <div class="gender-options">
+            <label class="radio-option"><input type="radio" name="gender" value="Laki-Laki" required /> Laki-Laki</label>
+            <label class="radio-option"><input type="radio" name="gender" value="Perempuan" required /> Perempuan</label>
+          </div>
+        </div>
+
+        </section>
+
+        <section class="group" aria-labelledby="g-phone"><h2 class="group-title" id="g-phone">Kontak dan pekerjaan</h2>
+
+        <div class="field">
+          <label for="phone">No. Telepon <span class="required">*</span></label>
+          <div class="phone-wrap"><span class="phone-prefix">+62</span><input class="input" id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="Masukkan nomor HP" required /></div>
+        </div>
+
+        <div class="field">
+          <label for="pekerjaan">Pekerjaan <span class="required">*</span></label>
+          <input class="input" id="pekerjaan" name="pekerjaan" type="text" placeholder="Masukkan pekerjaan" required />
+        </div>
+
+        </section>
+
+        <section class="group" aria-labelledby="g-alamat"><h2 class="group-title" id="g-alamat">Tempat tinggal</h2>
+
+        <div class="field">
+          <label for="alamat">Alamat <span class="required">*</span></label>
+          <textarea class="input" id="alamat" name="alamat" placeholder="Masukkan alamat lengkap" required></textarea>
+        </div>
+
+        </section>
+
+        <label class="confirm"><input type="checkbox" id="confirmData" required /> Saya sudah mencocokkan semua data di atas dengan KTP asli.</label>
+      </section>
+
+      <section class="step-content" data-step="2" aria-label="Informasi akun">
+        <div class="field">
+          <label for="email">Email <span class="required">*</span></label>
+          <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="Masukkan alamat email" required />
+        </div>
+        <div class="field">
+          <label for="username">Username <span class="required">*</span></label>
+          <input class="input" id="username" name="username" type="text" autocomplete="username" placeholder="Buat username" required />
+        </div>
+        <div class="field">
+          <label for="password">Kata Sandi <span class="required">*</span></label>
+          <input class="input" id="password" name="password" type="password" autocomplete="new-password" placeholder="Buat kata sandi" minlength="8" required />
+          <p class="field-note">Gunakan minimal 8 karakter untuk prototipe ini.</p>
+        </div>
+        <div class="field">
+          <label for="passwordConfirm">Konfirmasi Kata Sandi <span class="required">*</span></label>
+          <input class="input" id="passwordConfirm" name="passwordConfirm" type="password" autocomplete="new-password" placeholder="Ulangi kata sandi" required />
+        </div>
+      </section>
+
+      <section class="step-content" data-step="3" aria-label="Informasi koperasi">
+        <div class="field">
+          <label for="koperasi">Nama Koperasi <span class="required">*</span></label>
+          <input class="input" id="koperasi" name="koperasi" type="text" placeholder="Masukkan nama koperasi" required />
+        </div>
+        <div class="field">
+          <label for="nomorAnggota">Nomor Anggota</label>
+          <input class="input" id="nomorAnggota" name="nomorAnggota" type="text" placeholder="Masukkan nomor anggota (jika ada)" />
+        </div>
+        <div class="field">
+          <label for="jabatan">Status Keanggotaan <span class="required">*</span></label>
+          <select class="input" id="jabatan" name="jabatan" required>
+            <option value="">Pilih status keanggotaan</option>
+            <option>Anggota</option>
+            <option>Pengurus</option>
+            <option>Pengawas</option>
+            <option>Pengelola</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="alamatKoperasi">Alamat Koperasi</label>
+          <textarea class="input" id="alamatKoperasi" name="alamatKoperasi" placeholder="Masukkan alamat koperasi"></textarea>
+        </div>
+        <div class="notice">Ini masih prototipe antarmuka. Data belum disimpan ke server atau database.</div>
+      </section>
+
+      <div class="message" id="formMessage" role="alert"></div>
+      <section class="complete-card" id="completeCard" aria-live="polite">
+        <h2>Formulir selesai diisi</h2>
+        <p>Berikut ringkasan data dari formulir demo. Belum ada data yang dikirim atau disimpan ke server.</p>
+        <div class="summary" id="summary"></div>
+      </section>
+      <p class="footnote">SIMKOPDES · Prototype formulir pendaftaran</p>
+    </form>
+  </main>
+
+  <dialog class="ktp-dialog" id="ktpDialog" aria-label="Gambar KTP diperbesar">
+    <div class="ktp-dialog-bar"><span>Gambar KTP</span><button type="button" id="ktpClose">Tutup</button></div>
+    <div class="ktp-scroll"><img id="cardLarge" alt="KTP hasil pemindaian, ukuran besar" /></div>
+  </dialog>
+
+  <footer class="bottom-bar">
+    <div class="bottom-inner">
+      <button class="prev-button" id="prevButton" type="button">Sebelumnya</button>
+      <button class="next-button" id="nextButton" type="button">Selanjutnya</button>
+    </div>
+  </footer>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const steps = [...document.querySelectorAll('.step-content')];
+    const indicators = [...document.querySelectorAll('[data-step-indicator]')];
+    const stepTitles = ['Masukkan KTP', 'Informasi Data Diri', 'Informasi Akun', 'Informasi Koperasi'];
+    let currentStep = 0;
+    let selectedKtpFile = null;
+    let ocrFinished = false;
+
+    function showMessage(text, isError = false) {
+      const box = $('formMessage');
+      box.textContent = text;
+      box.className = 'message show' + (isError ? ' error' : '');
+      const active = document.activeElement;
+      if (isError && active?.matches?.('input:not([type="checkbox"]):not([type="radio"]), select, textarea')) active.setAttribute('aria-invalid', 'true');
+    }
+    function clearMessage() {
+      $('formMessage').className = 'message';
+      $('formMessage').textContent = '';
+    }
+    function showStep(index) {
+      currentStep = index;
+      steps.forEach((step, i) => step.classList.toggle('active', i === index));
+      indicators.forEach((item, i) => {
+        item.classList.toggle('active', i === index);
+        item.classList.toggle('done', i < index);
+      });
+      $('pageTitle').textContent = stepTitles[index];
+      $('prevButton').classList.toggle('show', index > 0);
+      $('nextButton').textContent = index === 0 ? 'Lanjut ke Data Diri' : (index === 3 ? 'Selesaikan' : 'Selanjutnya');
+      $('completeCard').classList.remove('show');
+      $('nextButton').disabled = false;
+      clearMessage();
+      window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
+      $('pageTitle').tabIndex = -1;
+      $('pageTitle').focus({ preventScroll: true });
+    }
+    function validateStep(index) {
+      if (index === 0) {
+        if (ocrBusy) {
+          showMessage('Tunggu sampai pembacaan KTP selesai.', true);
+          return false;
+        }
+        if (!selectedKtpFile) {
+          showMessage('Masukkan gambar KTP terlebih dahulu.', true);
+          return false;
+        }
+        if (!ocrFinished) {
+          showMessage('Klik “Baca Data KTP” terlebih dahulu. Jika OCR gagal, kamu tetap dapat melanjutkan dan mengisi data secara manual setelah proses dicoba.', true);
+          return false;
+        }
+        return true;
+      }
+      const active = steps[index];
+      const required = [...active.querySelectorAll('[required]')];
+      for (const field of required) {
+        if (field.type === 'checkbox') {
+          if (field.checked) continue;
+          field.focus();
+          showMessage('Centang pernyataan bahwa data sudah dicocokkan dengan KTP.', true);
+          return false;
+        }
+        if (field.type === 'radio') {
+          const group = active.querySelectorAll(`input[name="${field.name}"]`);
+          if (![...group].some((radio) => radio.checked)) {
+            showMessage('Pilih jenis kelamin terlebih dahulu.', true);
+            field.focus();
+            return false;
+          }
+          continue;
+        }
+        if (!field.value.trim()) {
+          field.focus();
+          showMessage('Mohon lengkapi semua kolom yang wajib diisi.', true);
+          return false;
+        }
+        if (!field.checkValidity()) {
+          field.focus();
+          showMessage(field.validationMessage || 'Periksa kembali isian kamu.', true);
+          return false;
+        }
+      }
+      if (index === 1) {
+        const nik = $('nik').value.replace(/\D/g, '');
+        if (nik.length !== 16) {
+          $('nik').focus();
+          showMessage('NIK harus terdiri dari 16 angka. Cocokkan dengan dokumen acuan.', true);
+          return false;
+        }
+        const phone = $('phone').value.replace(/\D/g, '');
+        if (phone.length < 8 || phone.length > 13) {
+          $('phone').focus();
+          showMessage('Periksa kembali nomor telepon.', true);
+          return false;
+        }
+        if (!/^[^,\d]+,\s*\d{2}-\d{2}-\d{4}$/.test($('ttl').value.trim())) {
+          $('ttl').focus();
+          showMessage('Isi tempat dan tanggal lahir dengan format KOTA, HH-BB-TTTT, contoh: JAKARTA, 17-08-1990.', true);
+          return false;
+        }
+        const problems = nikProblems(nik, parseDate($('ttl').value), document.querySelector('input[name="gender"]:checked')?.value);
+        if (!parseDate($('ttl').value)) problems.push('tanggal lahir tidak valid');
+        if (problems.length) {
+          $('nik').focus();
+          showMessage(`Periksa lagi: ${problems.join(', ')}.`, true);
+          return false;
+        }
+      }
+      if (index === 2 && $('password').value !== $('passwordConfirm').value) {
+        $('passwordConfirm').focus();
+        showMessage('Konfirmasi kata sandi belum sama.', true);
+        return false;
+      }
+      return true;
+    }
+
+    const ktpDialog = $('ktpDialog');
+    $('ktpOpen').addEventListener('click', () => (ktpDialog.showModal ? ktpDialog.showModal() : ktpDialog.setAttribute('open', '')));
+    $('ktpClose').addEventListener('click', () => ktpDialog.close());
+    ktpDialog.addEventListener('click', (event) => { if (event.target === ktpDialog) ktpDialog.close(); });
+    $('jumpCheck').addEventListener('click', () => {
+      const target = document.querySelector('#registrationForm .input.needs-check') || $('genderField');
+      target.scrollIntoView({ block: 'center' });
+      (target.matches('input, textarea') ? target : target.querySelector('input'))?.focus({ preventScroll: true });
+    });
+    // Tandai kolom yang gagal validasi untuk pembaca layar; tanda hilang saat pengguna mengetik.
+    document.addEventListener('input', (event) => event.target.removeAttribute?.('aria-invalid'));
+    const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('nextButton').addEventListener('click', () => {
+      if (!validateStep(currentStep)) return;
+      if (currentStep < 3) {
+        showStep(currentStep + 1);
+      } else {
+        renderSummary();
+        $('completeCard').classList.add('show');
+        $('nextButton').textContent = 'Selesai';
+        $('nextButton').disabled = true;
+        showMessage('Tahapan formulir demo selesai. Data belum dikirim atau disimpan ke server.');
+      }
+    });
+    $('prevButton').addEventListener('click', () => showStep(Math.max(0, currentStep - 1)));
+    $('backTop').addEventListener('click', () => {
+      if (currentStep > 0) showStep(currentStep - 1);
+      else showMessage('Kamu berada di langkah pertama. Pilih gambar KTP untuk memulai.');
+    });
+
+    function checkNik() {
+      const value = $('nik').value.replace(/\D/g, '');
+      const feedback = $('nikFeedback');
+      const problems = value.length === 16
+        ? nikProblems(value, parseDate($('ttl').value), document.querySelector('input[name="gender"]:checked')?.value) : [];
+      feedback.hidden = !problems.length;
+      feedback.textContent = problems.length ? `Periksa lagi: ${problems.join(', ')}.` : '';
+    }
+    for (const id of ['nik', 'ttl']) $(id).addEventListener('input', checkNik);
+    document.querySelectorAll('input[name="gender"]').forEach((r) => r.addEventListener('change', checkNik));
+    // Saat kolom ditinggalkan, rapikan menjadi "KOTA, HH-BB-TTTT" tanpa mengubah tanda baca lain pada nama kota.
+    $('ttl').addEventListener('blur', (event) => {
+      const date = parseDate(event.target.value), city = cityFrom(event.target.value);
+      if (date && city) event.target.value = `${city}, ${date}`;
+      checkNik();
+    });
+    $('nik').addEventListener('input', (event) => {
+      event.target.value = event.target.value.replace(/\D/g, '').slice(0, 16);
+    });
+    $('phone').addEventListener('input', (event) => {
+      event.target.value = event.target.value.replace(/\D/g, '').replace(/^(62|0)/, '').slice(0, 13);
+    });
+
+    function setOcrStatus(text, isError = false) {
+      const el = $('ocrStatus');
+      el.textContent = text;
+      el.classList.add('show');
+      el.classList.toggle('error', isError);
+    }
+    const OCR_FIELDS = ['nik', 'nama', 'ttl', 'pekerjaan', 'alamat'];
+    // Penanda hanya berupa sorotan kuning pada kolom; penjelasannya satu kali di catatan atas halaman.
+    function setFlag(id, sure) {
+      if (id !== 'gender') $(id).classList.toggle('needs-check', sure === false);
+      (id === 'gender' ? $('genderField') : $(id).closest('.field')).classList.toggle('flagged', sure === false);
+    }
+    // Hapus data KTP sebelumnya agar tidak tercampur dengan kartu baru.
+    function resetOcrState() {
+      jobId++;
+      ocrFinished = false;
+      for (const id of OCR_FIELDS) { $(id).value = ''; setFlag(id); }
+      setFlag('gender');
+      document.querySelectorAll('input[name="gender"]').forEach((r) => { r.checked = false; });
+      $('confirmData').checked = false;
+      $('ktpRef').hidden = true;
+      $('nikFeedback').hidden = true;
+      $('jumpCheck').hidden = true;
+      $('rawTextValue').textContent = 'Hasil teks akan muncul setelah KTP diproses.';
+      $('personalOcrNote').classList.remove('attention');
+      $('personalOcrText').textContent = 'Data dari KTP akan muncul di sini setelah proses pemindaian. Periksa dan koreksi semua kolom sebelum melanjutkan.';
+    }
+    async function chooseKtpFile(file) {
+      if (!file) return;
+      setOcrStatus('Membuka gambar…');
+      const type = file.type || (/\.(jpe?g)$/i.test(file.name) ? 'image/jpeg' : /\.png$/i.test(file.name) ? 'image/png' : '');
+      if (!['image/jpeg', 'image/png'].includes(type)) return setOcrStatus('Pilih gambar JPG atau PNG. Foto HEIC dari iPhone: pilih dari kamera, atau ubah pengaturan kamera ke "Paling Kompatibel".', true);
+      if (file.size > 25 * 1024 * 1024) return setOcrStatus('Ukuran gambar maksimal 25 MB.', true);
+      resetOcrState();
+      selectedKtpFile = null;
+      $('runOcrButton').disabled = true;
+      try {
+        sourceCanvas = await loadSource(file);
+      } catch {
+        $('cropBox').classList.remove('show');
+        return setOcrStatus('Gambar tidak bisa dibuka. Pilih file lain.', true);
+      }
+      selectedKtpFile = file;
+      const detected = detectCorners(sourceCanvas);
+      corners = detected.points;
+      $('cropBox').classList.add('show');
+      drawCropper();
+      $('changeKtpButton').disabled = false;
+      $('runOcrButton').disabled = ocrBusy;
+      $('uploadCard').classList.add('has-image');
+      // Kartu terdeteksi: langsung dibaca tanpa klik tambahan.
+      if (detected.found && !ocrBusy) return runOcr();
+      setOcrStatus('Sudut kartu belum terdeteksi. Geser titik kuning ke sudut KTP, lalu klik Baca Data KTP.', true);
+    }
+    $('ocrFile').addEventListener('change', (event) => {
+      chooseKtpFile(event.target.files?.[0]);
+      event.target.value = '';
+    });
+    $('cameraButton').addEventListener('click', () => $('cameraFile').click());
+    $('cameraFile').addEventListener('change', (event) => {
+      chooseKtpFile(event.target.files?.[0]);
+      event.target.value = '';
+    });
+    $('changeKtpButton').addEventListener('click', () => $('ocrFile').click());
+    $('uploadZone').addEventListener('dragover', (event) => {
+      event.preventDefault();
+      $('uploadZone').classList.add('dragover');
+    });
+    $('uploadZone').addEventListener('dragleave', () => $('uploadZone').classList.remove('dragover'));
+    $('uploadZone').addEventListener('drop', (event) => {
+      event.preventDefault();
+      $('uploadZone').classList.remove('dragover');
+      chooseKtpFile(event.dataTransfer.files?.[0]);
+    });
+
+    const pointer = (event) => {
+      const rect = $('cropCanvas').getBoundingClientRect();
+      return [(event.clientX - rect.left) / rect.width * sourceCanvas.width, (event.clientY - rect.top) / rect.height * sourceCanvas.height];
+    };
+    $('cropCanvas').addEventListener('pointerdown', (event) => {
+      const [x, y] = pointer(event);
+      const distances = corners.map(([cx, cy]) => Math.hypot(cx - x, cy - y));
+      dragIndex = distances.indexOf(Math.min(...distances));
+      $('cropCanvas').setPointerCapture(event.pointerId);
+    });
+    $('cropCanvas').addEventListener('pointermove', (event) => {
+      if (dragIndex < 0) return;
+      const [x, y] = pointer(event);
+      corners[dragIndex] = [Math.min(sourceCanvas.width, Math.max(0, x)), Math.min(sourceCanvas.height, Math.max(0, y))];
+      drawCropper();
+    });
+    for (const type of ['pointerup', 'pointercancel']) $('cropCanvas').addEventListener(type, () => { dragIndex = -1; });
+    $('rotateButton').addEventListener('click', () => {
+      resetOcrState();
+      const rotated = makeCanvas(sourceCanvas.height, sourceCanvas.width), ctx = rotated.getContext('2d');
+      ctx.translate(rotated.width, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(sourceCanvas, 0, 0);
+      sourceCanvas = rotated;
+      corners = detectCorners(sourceCanvas).points;
+      drawCropper();
+    });
+
+    $('runOcrButton').addEventListener('click', () => runOcr());
+    $('skipButton').addEventListener('click', () => {
+      jobId++; // hasil OCR yang masih berjalan diabaikan
+      ocrBusy = false;
+      ocrFinished = true;
+      $('skipButton').hidden = true;
+      setOcrStatus('Pembacaan dihentikan. Silakan isi manual, atau klik Baca Ulang.');
+      showStep(1);
+    });
+    async function runOcr() {
+      if (!selectedKtpFile) return setOcrStatus('Pilih gambar KTP terlebih dahulu.', true);
+      resetOcrState();
+      const job = jobId;
+      ocrBusy = true;
+      $('skipButton').hidden = false;
+      $('runOcrButton').disabled = true;
+      $('runOcrButton').textContent = 'Memproses…';
+      try {
+        const { result, card, text, blurry, layoutOk } = await scanKtp(job);
+        if (job !== jobId) return;
+        if (!layoutOk) {
+          ocrFinished = true;
+          $('rawTextValue').textContent = text || '(Tidak ada teks yang terdeteksi)';
+          setOcrStatus('Susunan KTP tidak terbaca utuh, jadi formulir tidak diisi. Pastikan titik kuning tepat di sudut kartu lalu klik Baca Ulang, atau foto ulang.', true);
+          return;
+        }
+        const v = (key) => result[key].value;
+        const alamat = [v('jalan'), v('rtrw') && `RT/RW ${v('rtrw')}`, v('desa') && `Kel/Desa ${v('desa')}`,
+          v('kecamatan') && `Kec. ${v('kecamatan')}`, v('kota'), v('provinsi')].filter(Boolean).join(', ');
+        const ttl = [v('tempatLahir'), v('tanggalLahir')].filter(Boolean).join(', ');
+        const allSure = (keys) => keys.every((k) => result[k].sure && result[k].value);
+        const items = [
+          ['NIK', 'nik', v('nik'), result.nik.sure],
+          ['Nama', 'nama', v('nama'), result.nama.sure],
+          ['Tempat, tanggal lahir', 'ttl', ttl, allSure(['tempatLahir', 'tanggalLahir']), result.tanggalLahir.note],
+          ['Jenis kelamin', 'gender', v('gender'), result.gender.sure, result.gender.note],
+          ['Pekerjaan', 'pekerjaan', v('pekerjaan'), result.pekerjaan.sure],
+          ['Alamat', 'alamat', alamat, ['jalan', 'rtrw', 'desa', 'kecamatan', 'kota', 'provinsi'].every((k) => result[k].sure)]
+        ];
+        for (const [, id, value] of items.filter(([, id]) => id !== 'gender')) $(id).value = value;
+        if (v('gender')) document.querySelector(`input[name="gender"][value="${v('gender')}"]`).checked = true;
+        for (const [, id, value, sure] of items) setFlag(id, value ? sure : false);
+        if (v('nik')) checkNik();
+        const picture = card.toDataURL('image/jpeg', 0.9); // satu gambar KTP dipakai untuk pratinjau dan tampilan besar
+        $('cardPreview').src = picture;
+        $('cardLarge').src = picture;
+        $('ktpRef').hidden = false;
+        $('rawTextValue').textContent = text || '(Tidak ada teks yang terdeteksi)';
+        const filled = items.filter(([, , value]) => value).length;
+        const warn = blurry ? ' Foto tampak buram, sebaiknya foto ulang.' : '';
+        ocrFinished = true;
+        if (filled >= 4 && currentStep === 0) showStep(1);
+        const empty = items.filter(([, , value]) => !value).map(([label]) => label);
+        const doubt = items.filter(([, , value, sure]) => value && !sure).map(([label]) => label);
+        const notes = items.filter(([, , value, , note]) => value && note).map(([label, , , , note]) => `${label}: ${note}.`);
+        $('personalOcrText').textContent = [`OCR mengisi ${filled} dari 6 data.`,
+          doubt.length ? `Cocokkan dengan gambar KTP, terutama kolom bertanda kuning: ${doubt.join(', ')}.` : 'Semua kolom terbaca konsisten, tetap cocokkan dengan gambar KTP.',
+          empty.length ? `Belum terbaca, isi manual: ${empty.join(', ')}.` : '', ...notes, warn.trim()].filter(Boolean).join(' ');
+        $('personalOcrNote').classList.toggle('attention', !!(doubt.length || empty.length));
+        $('jumpCheck').hidden = !(doubt.length || empty.length);
+        setOcrStatus(filled >= 4
+          ? `Pemindaian selesai, ${filled} dari 6 data terisi. Lanjutkan untuk memeriksa hasil.${warn}`
+          : `Hanya ${filled} dari 6 data terbaca. Atur sudut atau foto ulang, atau isi manual.${warn}`, filled < 4);
+      } catch (error) {
+        console.error(error);
+        if (job !== jobId) return;
+        ocrFinished = true;
+        setOcrStatus(`OCR tidak berhasil: ${error.message || error} Kamu tetap dapat melanjutkan dan mengisi data secara manual.`, true);
+      } finally {
+        ocrBusy = false;
+        $('skipButton').hidden = true;
+        $('runOcrButton').disabled = !selectedKtpFile;
+        $('runOcrButton').textContent = 'Baca Ulang';
+      }
+    }
+    // Kolom yang sudah disentuh pengguna tidak lagi ditandai, dan perlu dikonfirmasi ulang.
+    for (const id of OCR_FIELDS) $(id).addEventListener('input', () => { setFlag(id); $('confirmData').checked = false; });
+
+    // ===== Mesin OCR KTP =====
+    const CARD_W = 1600, CARD_H = 1009; // rasio ID-1 (85,6 x 54 mm)
+    let sourceCanvas = null;            // foto asli (sudah diperkecil bila terlalu besar)
+    let corners = [];                   // 4 sudut kartu: kiri-atas, kanan-atas, kanan-bawah, kiri-bawah
+    let dragIndex = -1;
+    let jobId = 0;                      // membatalkan hasil OCR bila gambar diganti saat diproses
+    let ocrBusy = false;
+
+    const makeCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+
+    async function loadSource(file) {
+      let bitmap, width, height;
+      try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch {
+        // Safari lama: muat lewat elemen gambar (orientasi EXIF diterapkan otomatis oleh browser).
+        const url = URL.createObjectURL(file);
+        try {
+          bitmap = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error('gambar tidak bisa dibuka'));
+            img.src = url;
+          });
+        } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
+      }
+      width = bitmap.naturalWidth || bitmap.width; height = bitmap.naturalHeight || bitmap.height;
+      const scale = Math.min(1, 2400 / Math.max(width, height));
+      const canvas = makeCanvas(Math.round(width * scale), Math.round(height * scale));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close?.();
+      return canvas;
+    }
+
+    // Tebak sudut kartu dari warna biru KTP (area biru terbesar). Jika ragu, pakai seluruh foto.
+    function detectCorners(src) {
+      const scale = 400 / Math.max(src.width, src.height);
+      const w = Math.round(src.width * scale), h = Math.round(src.height * scale);
+      const c = makeCanvas(w, h), ctx = c.getContext('2d');
+      ctx.drawImage(src, 0, 0, w, h);
+      const d = ctx.getImageData(0, 0, w, h).data;
+      const full = [[0, 0], [src.width, 0], [src.width, src.height], [0, src.height]];
+      // Warna latar = median piksel tepi foto.
+      const edge = [[], [], []];
+      for (let x = 0; x < w; x++) for (const y of [0, h - 1]) for (let k = 0; k < 3; k++) edge[k].push(d[(y * w + x) * 4 + k]);
+      for (let y = 0; y < h; y++) for (const x of [0, w - 1]) for (let k = 0; k < 3; k++) edge[k].push(d[(y * w + x) * 4 + k]);
+      const bg = edge.map((v) => v.sort((a, b) => a - b)[v.length >> 1]);
+      const fromBackground = (limit) => (r, g, b) => Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]) > limit;
+      const tests = [(r, g, b) => b > 100 && b - r > 25 && g - r > 8, ...[50, 70, 90, 105, 125, 150, 180].map(fromBackground)];
+      let answer = null;
+      // Cara kedua: "banjiri" latar dari tepi foto selama warnanya berubah halus; sisanya adalah kartu.
+      const flood = (tolerance) => {
+        const mask = new Uint8Array(w * h).fill(1), queue = [];
+        const visit = (i) => { if (mask[i]) { mask[i] = 0; queue.push(i); } };
+        for (let x = 0; x < w; x++) { visit(x); visit((h - 1) * w + x); }
+        for (let y = 0; y < h; y++) { visit(y * w); visit(y * w + w - 1); }
+        while (queue.length) {
+          const i = queue.pop(), x = i % w;
+          for (const n of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+            if (n < 0 || n >= w * h || !mask[n]) continue;
+            if (Math.abs(d[n * 4] - d[i * 4]) + Math.abs(d[n * 4 + 1] - d[i * 4 + 1]) + Math.abs(d[n * 4 + 2] - d[i * 4 + 2]) <= tolerance) visit(n);
+          }
+        }
+        return mask;
+      };
+      const masks = tests.map((isCard) => () => Uint8Array.from({ length: w * h }, (_, i) => (isCard(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) ? 1 : 0)));
+      masks.push(...[9, 14, 20, 28].map((tolerance) => () => flood(tolerance)));
+      for (const buildMask of masks) {
+      const mask = buildMask();
+      let best = null;
+      const stack = [];
+      for (let start = 0; start < w * h; start++) {
+        if (mask[start] !== 1) continue;
+        const comp = { size: 0, p: [[1e9], [-1e9], [-1e9], [1e9]] };
+        stack.push(start); mask[start] = 2;
+        while (stack.length) {
+          const i = stack.pop(), x = i % w, y = (i - x) / w;
+          comp.size++;
+          const sum = x + y, diff = x - y;
+          if (sum < comp.p[0][0]) comp.p[0] = [sum, x, y];
+          if (diff > comp.p[1][0]) comp.p[1] = [diff, x, y];
+          if (sum > comp.p[2][0]) comp.p[2] = [sum, x, y];
+          if (diff < comp.p[3][0]) comp.p[3] = [diff, x, y];
+          for (const n of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+            if (n >= 0 && n < w * h && mask[n] === 1) { mask[n] = 2; stack.push(n); }
+          }
+        }
+        if (!best || comp.size > best.size) best = comp;
+      }
+      if (!best || best.size < w * h * 0.15) continue;
+      const q = best.p.map(([, x, y]) => [x / scale, y / scale]);
+      const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const ratio = (dist(q[0], q[1]) + dist(q[3], q[2])) / (dist(q[0], q[3]) + dist(q[1], q[2]));
+      const area = Math.abs(q.reduce((sum, p, i) => sum + p[0] * q[(i + 1) % 4][1] - q[(i + 1) % 4][0] * p[1], 0)) / 2;
+      const fill = best.size / (area * scale * scale);
+      // Ambil bentuk yang paling mirip kartu: terisi penuh dan rasionya mendekati 1,59.
+      const error = Math.abs(1 - fill) + Math.abs(ratio - 1.59) / 4;
+      if (ratio > 1.35 && ratio < 1.85 && fill > 0.85 && fill < 1.15 && (!answer || error < answer.error)) answer = { points: q, found: true, error };
+      }
+      if (answer) return answer;
+      const shape = src.width / src.height; // foto yang sudah dipotong pas kartu
+      return { points: full, found: shape > 1.45 && shape < 1.75 };
+    }
+
+    function drawCropper() {
+      const view = $('cropCanvas'), ctx = view.getContext('2d');
+      const scale = Math.min(1, 900 / sourceCanvas.width);
+      view.width = Math.round(sourceCanvas.width * scale);
+      view.height = Math.round(sourceCanvas.height * scale);
+      ctx.drawImage(sourceCanvas, 0, 0, view.width, view.height);
+      ctx.strokeStyle = '#ffb000';
+      ctx.lineWidth = Math.max(3, view.width / 250);
+      ctx.beginPath();
+      corners.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x * scale, y * scale));
+      ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = '#ffb000';
+      for (const [x, y] of corners) {
+        ctx.beginPath(); ctx.arc(x * scale, y * scale, Math.max(9, view.width / 55), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Luruskan perspektif: petakan 4 sudut foto ke persegi panjang CARD_W x CARD_H.
+    function warpCard(src, q) {
+      const target = [[0, 0], [CARD_W, 0], [CARD_W, CARD_H], [0, CARD_H]];
+      const m = [];
+      target.forEach(([x, y], i) => {
+        const [u, v] = q[i];
+        m.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+      });
+      for (let col = 0; col < 8; col++) {
+        let pivot = col;
+        for (let r = col + 1; r < 8; r++) if (Math.abs(m[r][col]) > Math.abs(m[pivot][col])) pivot = r;
+        [m[col], m[pivot]] = [m[pivot], m[col]];
+        for (let r = 0; r < 8; r++) {
+          if (r === col) continue;
+          const f = m[r][col] / m[col][col];
+          for (let k = col; k < 9; k++) m[r][k] -= f * m[col][k];
+        }
+      }
+      const [a, b, c, d, e, f, g, h] = m.map((row, i) => row[8] / row[i]);
+      const input = src.getContext('2d').getImageData(0, 0, src.width, src.height).data;
+      const out = makeCanvas(CARD_W, CARD_H), ctx = out.getContext('2d');
+      const image = ctx.createImageData(CARD_W, CARD_H);
+      for (let y = 0; y < CARD_H; y++) {
+        for (let x = 0; x < CARD_W; x++) {
+          const z = g * x + h * y + 1;
+          const u = Math.min(src.width - 1.001, Math.max(0, (a * x + b * y + c) / z));
+          const v = Math.min(src.height - 1.001, Math.max(0, (d * x + e * y + f) / z));
+          const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0;
+          const p = (y0 * src.width + x0) * 4, row = src.width * 4, o = (y * CARD_W + x) * 4;
+          for (let k = 0; k < 3; k++) {
+            image.data[o + k] = (input[p + k] * (1 - fx) + input[p + 4 + k] * fx) * (1 - fy)
+              + (input[p + row + k] * (1 - fx) + input[p + row + 4 + k] * fx) * fy;
+          }
+          image.data[o + 3] = 255;
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+      return out;
+    }
+
+    function toGray(card, pick) {
+      const d = card.getContext('2d').getImageData(0, 0, card.width, card.height).data;
+      const gray = new Uint8ClampedArray(card.width * card.height);
+      for (let i = 0; i < gray.length; i++) gray[i] = pick(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+      return gray;
+    }
+    function stretch(gray) {
+      const hist = new Array(256).fill(0);
+      for (const v of gray) hist[v]++;
+      let lo = 0, hi = 255, acc = 0;
+      while ((acc += hist[lo]) < gray.length * 0.01) lo++;
+      acc = 0;
+      while ((acc += hist[hi]) < gray.length * 0.05) hi--;
+      return gray.map((v) => (v - lo) * 255 / Math.max(1, hi - lo));
+    }
+    function grayToCanvas(gray, w, h) {
+      const c = makeCanvas(w, h), ctx = c.getContext('2d'), img = ctx.createImageData(w, h);
+      for (let i = 0; i < gray.length; i++) {
+        img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = gray[i];
+        img.data[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
+    // Ketajaman (variansi Laplacian) untuk memperingatkan foto buram.
+    function sharpness(gray, w, h) {
+      let sum = 0, sq = 0, n = 0;
+      for (let y = 1; y < h - 1; y += 2) {
+        for (let x = 1; x < w - 1; x += 2) {
+          const i = y * w + x;
+          const v = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w];
+          sum += v; sq += v * v; n++;
+        }
+      }
+      return sq / n - (sum / n) ** 2;
+    }
+    // ===== Penafsiran teks =====
+    function editDistance(a, b) {
+      let prev = [...Array(b.length + 1).keys()];
+      for (let i = 1; i <= a.length; i++) {
+        const cur = [i];
+        for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+      return prev[b.length];
+    }
+    const squash = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    function closest(value, options, tolerance = 0.25) {
+      const v = squash(value);
+      if (!v) return '';
+      let best = '', score = Infinity;
+      for (const option of options) {
+        const s = editDistance(v, squash(option)) / Math.max(v.length, squash(option).length);
+        if (s < score) { score = s; best = option; }
+      }
+      return score <= tolerance ? best : '';
+    }
+
+    const LABELS = {
+      nik: ['NIK'], nama: ['NAMA'], ttl: ['TEMPATTGLLAHIR', 'TEMPATLAHIR'], gender: ['JENISKELAMIN'],
+      alamat: ['ALAMAT'], rtrw: ['RTRW'], desa: ['KELDESA'], kecamatan: ['KECAMATAN'], agama: ['AGAMA'],
+      status: ['STATUSPERKAWINAN'], pekerjaan: ['PEKERJAAN'], warga: ['KEWARGANEGARAAN'], berlaku: ['BERLAKUHINGGA']
+    };
+    // Kenali label di awal baris walau beberapa hurufnya salah baca.
+    function matchLabel(line) {
+      let best = null;
+      for (const [key, names] of Object.entries(LABELS)) {
+        for (const name of names) {
+          const allowed = name.length <= 4 ? 1 : Math.floor(name.length * 0.25);
+          let prefix = '';
+          for (let i = 0; i < line.length && prefix.length <= name.length + 1; i++) {
+            const ch = line[i].toUpperCase();
+            if (!/[A-Z0-9]/.test(ch)) continue;
+            prefix += ch;
+            if (/[A-Z0-9]/i.test(line[i + 1] || '') && name.length <= 4) continue; // label pendek harus kata utuh
+            const d = editDistance(prefix, name);
+            const score = d / name.length;
+            if (d <= allowed && (!best || score < best.score || (score === best.score && i + 1 > best.end))) best = { key, score, end: i + 1 };
+          }
+        }
+      }
+      return best && { key: best.key, rest: line.slice(best.end).replace(/^[\s:=;.,\-_'"|]+/, '').trim() };
+    }
+
+    const AGAMA = ['ISLAM', 'KRISTEN', 'KATHOLIK', 'HINDU', 'BUDDHA', 'KONGHUCU'];
+    const PEKERJAAN = ['BELUM/TIDAK BEKERJA', 'MENGURUS RUMAH TANGGA', 'PELAJAR/MAHASISWA', 'PENSIUNAN', 'PEGAWAI NEGERI SIPIL',
+      'TENTARA NASIONAL INDONESIA', 'KEPOLISIAN RI', 'PERDAGANGAN', 'PETANI/PEKEBUN', 'PETERNAK', 'NELAYAN/PERIKANAN', 'KARYAWAN SWASTA',
+      'KARYAWAN BUMN', 'KARYAWAN BUMD', 'KARYAWAN HONORER', 'BURUH HARIAN LEPAS', 'BURUH TANI/PERKEBUNAN', 'PEMBANTU RUMAH TANGGA',
+      'TUKANG KAYU', 'TUKANG BATU', 'MEKANIK', 'SENIMAN', 'WARTAWAN', 'USTADZ/MUBALIGH', 'PENDETA', 'PASTOR', 'DOSEN', 'GURU',
+      'PENGACARA', 'NOTARIS', 'ARSITEK', 'DOKTER', 'BIDAN', 'PERAWAT', 'APOTEKER', 'SOPIR', 'PEDAGANG', 'PERANGKAT DESA',
+      'KEPALA DESA', 'WIRASWASTA', 'LAINNYA'];
+    const PROVINCE_CODES = ['11', '12', '13', '14', '15', '16', '17', '18', '19', '21', '31', '32', '33', '34', '35', '36', '51', '52', '53',
+      '61', '62', '63', '64', '65', '71', '72', '73', '74', '75', '76', '81', '82', '91', '92', '93', '94', '95', '96', '97'];
+
+    const fixDigits = (s) => s.toUpperCase().replace(/[OQD]/g, '0').replace(/[IL|!\]\[]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/G/g, '6').replace(/B/g, '8');
+    const fixLetters = (s) => s.toUpperCase().replace(/0/g, 'O').replace(/1/g, 'I').replace(/5/g, 'S').replace(/8/g, 'B')
+      .replace(/[^A-Z .,'\-]/g, ' ').replace(/\s+/g, ' ').replace(/^[ .,\-']+|[ ,\-']+$/g, '');
+
+    // Tanda yang sering salah dibaca model: "-" menjadi "一" atau "—", angka satu menjadi "丨".
+    function normalizeRaw(s) {
+      return String(s).normalize('NFKC')
+        .replace(/[\u2010-\u2015\u2212\u2E3A\u30FC\u4E00\uFE58\uFE63\uFF0D~_]/g, '-')
+        .replace(/[\u4E28\uFF5C]/g, '1')
+        .replace(/[\u3002\u00B7\u2022]/g, '.');
+    }
+    function validDate(dd, mm, yyyy) {
+      const d = +dd, m = +mm, y = +yyyy, date = new Date(y, m - 1, d);
+      if (y < 1900 || date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d || date > new Date()) return '';
+      return `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}`;
+    }
+    // Semua tanggal masuk akal dalam sebuah teks (urutan: yang paling dekat ke ujung kanan dulu).
+    // Pemisah diabaikan, jadi "17-08-1990", "17 08 1990", "17一08一1990", dan "17081990" sama-sama terbaca.
+    function dateCandidates(raw) {
+      const text = normalizeRaw(raw), comma = text.indexOf(',');
+      const digits = fixDigits(comma >= 0 ? text.slice(comma + 1) : text).replace(/\D/g, '');
+      const found = [];
+      for (let end = digits.length; end >= 8; end--) {
+        const w = digits.slice(end - 8, end), d = validDate(w.slice(0, 2), w.slice(2, 4), w.slice(4));
+        if (d && !found.includes(d)) found.push(d);
+      }
+      return found;
+    }
+    const parseDate = (raw) => dateCandidates(raw)[0] || '';
+    // NIK: 2 digit provinsi, 4 wilayah, DDMMYY (perempuan DD+40), 4 nomor urut.
+    function nikProblems(nik, tanggal, gender) {
+      const problems = [];
+      if (!/^\d{16}$/.test(nik)) return ['NIK harus 16 angka'];
+      if (!PROVINCE_CODES.includes(nik.slice(0, 2))) problems.push('kode provinsi tidak dikenal');
+      let dd = +nik.slice(6, 8);
+      const female = dd > 40;
+      if (female) dd -= 40;
+      const mm = +nik.slice(8, 10);
+      if (dd < 1 || dd > 31 || mm < 1 || mm > 12) problems.push('bagian tanggal lahir tidak masuk akal');
+      if (tanggal && `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}-${nik.slice(10, 12)}` !== tanggal.slice(0, 6) + tanggal.slice(8)) problems.push('tidak cocok dengan tanggal lahir');
+      if (gender && female !== (gender === 'Perempuan')) problems.push('tidak cocok dengan jenis kelamin');
+      return problems;
+    }
+    // Enam digit tengah NIK adalah DDMMYY (perempuan: DD + 40). Abad ditebak, jadi hasilnya selalu perlu dicek.
+    function dateFromNik(nik) {
+      if (!/^\d{16}$/.test(nik)) return '';
+      let dd = +nik.slice(6, 8);
+      if (dd > 40) dd -= 40;
+      const yy = +nik.slice(10, 12), nowYY = new Date().getFullYear() % 100;
+      return validDate(dd, nik.slice(8, 10), yy > nowYY ? 1900 + yy : 2000 + yy);
+    }
+    const genderFromNik = (nik) => (/^\d{16}$/.test(nik) ? (+nik.slice(6, 8) > 40 ? 'Perempuan' : 'Laki-Laki') : '');
+    // Pilih pasangan NIK dan tanggal yang paling saling cocok dari semua bacaan.
+    function chooseIdentity(niks, dates, gender) {
+      let best = null;
+      for (const n of niks.length ? niks : [{ value: '', count: 0 }]) {
+        for (const d of dates.length ? dates : [{ value: '', votes: 0 }]) {
+          const problems = n.value ? nikProblems(n.value, d.value, gender) : ['NIK kosong'];
+          const mismatch = problems.some((p) => p.startsWith('tidak cocok dengan tanggal'));
+          const score = -problems.length * 4 + n.count + d.votes * 0.9;
+          if (!best || score > best.score) best = { nik: n.value, date: d.value, score, problems, mismatch };
+        }
+      }
+      return best;
+    }
+    // Singkatan alamat KTP selalu bertitik ("JL.", "GG.", "DSN."). Titik kecil sering hilang dari bacaan,
+    // jadi dipulihkan dari pola singkatannya; titik dan koma yang memang terbaca dipertahankan.
+    function fixAddress(raw) {
+      let t = normalizeRaw(raw).toUpperCase().replace(/;/g, ',').replace(/[^A-Z0-9 .,\/\-]/g, ' ');
+      t = t.replace(/\bNO(?=\d)/g, 'NO ')
+        .replace(/^\s*(JL|GG)\s*[,:]/, '$1.')                       // "JL,SIMPONI" -> "JL.SIMPONI"
+        .replace(/^\s*(JL|GG)(?=[A-Z0-9]{3,})/, '$1.')              // "JLSIMPONI"  -> "JL.SIMPONI"
+        .replace(/(^|[ ,])(JL|GG|DSN|DS|KP|LK)(?=[ ,]|$)/g, '$1$2.') // "JL SIMPONI" -> "JL. SIMPONI"
+        .replace(/\s+([.,])/g, '$1').replace(/\.{2,}/g, '.').replace(/,(?=\S)/g, ', ')
+        .replace(/\s+/g, ' ').replace(/^[ .,]+|[ ,]+$/g, '');
+      return t;
+    }
+    // ===== akhir fungsi murni =====
+
+    // ===== Mesin OCR: PaddleOCR PP-OCRv4 (ONNX), berjalan di browser =====
+    const CDN = 'https://cdn.jsdelivr.net/npm/';
+    const MODEL_URL = CDN + '@gutenye/ocr-models@1.4.2/assets/';
+    let enginePromise = null;
+    const download = { done: 0, total: 4745517 + 10822323 + 11210254 + 26249, ready: false, watcher: null };
+    const WASM_URL = CDN + 'onnxruntime-web@1.22.0/dist/ort-wasm-simd-threaded.wasm';
+
+    // Ambil berkas dari simpanan HP; bila belum ada, unduh lalu simpan.
+    async function fetchAsset(url) {
+      let cache = null;
+      try { cache = await caches.open('simkopdes-ocr-v1'); } catch { /* mode privat atau file:// */ }
+      const saved = await cache?.match(url);
+      if (saved) {
+        const bytes = new Uint8Array(await saved.arrayBuffer());
+        download.done += bytes.length; download.watcher?.();
+        return bytes;
+      }
+      const controller = new AbortController();
+      let timer, received = 0;
+      const alive = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), 30000); };
+      try {
+        alive();
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error('server menolak unduhan.');
+        const reader = response.body.getReader(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          alive();
+          parts.push(value); received += value.length;
+          download.done += value.length; download.watcher?.();
+        }
+        const bytes = new Uint8Array(await new Response(new Blob(parts)).arrayBuffer());
+        cache?.put(url, new Response(bytes)).catch(() => {});
+        return bytes;
+      } catch (error) {
+        download.done -= received;
+        throw new Error(controller.signal.aborted ? 'Koneksi internet terputus saat mengunduh mesin OCR.' : `Gagal mengunduh mesin OCR: ${error.message}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    // Pembacaan baris dibagi ke beberapa Web Worker supaya berjalan paralel dan layar tidak macet.
+    // Perbaikan iOS/Safari: ONNX Runtime meminta memori bersama hingga 4 GB dan WebKit dapat
+    // menolaknya ("RangeError: Out of memory"). Batas dikecilkan menjadi 512 MB, lalu 256 MB.
+    const APPLE_WEBKIT = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(navigator.userAgent));
+    function capSharedMemory() {
+      const Native = WebAssembly.Memory;
+      const Capped = function (options) {
+        if (options && options.shared) {
+          for (const pages of [8192, 4096]) {
+            try { return new Native({ ...options, maximum: Math.min(options.maximum, pages) }); } catch (error) { /* coba lebih kecil */ }
+          }
+        }
+        return new Native(options);
+      };
+      Capped.prototype = Native.prototype;
+      WebAssembly.Memory = Capped;
+    }
+    if (APPLE_WEBKIT) capSharedMemory();
+    // Mesin cadangan untuk iOS lama (tanpa SIMD): model dan alur OCR sama, hanya runtime yang berbeda.
+    const LEGACY_DIST = `${CDN}onnxruntime-web@1.17.3/dist/`;
+    let legacy = false;
+    function loadLegacyRuntime() {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = LEGACY_DIST + 'ort.wasm.min.js';
+        script.onload = () => {
+          legacy = true;
+          ort.env.wasm.simd = false;
+          ort.env.wasm.numThreads = 1;
+          ort.env.wasm.wasmPaths = LEGACY_DIST;
+          resolve();
+        };
+        script.onerror = () => { script.remove(); reject(new Error('Mesin OCR belum termuat. Periksa koneksi internet lalu muat ulang halaman.')); };
+        document.head.appendChild(script);
+      });
+    }
+    function startWorker(model, wasm) {
+      const source = `${APPLE_WEBKIT ? `(${capSharedMemory})();` : ''}
+        importScripts('${legacy ? LEGACY_DIST : `${CDN}onnxruntime-web@1.22.0/dist/`}ort.wasm.min.js');
+        let session;
+        onmessage = async ({ data }) => {
+          try {
+            if (data.model) {
+              ort.env.wasm.numThreads = 1;
+              ort.env.wasm.wasmPaths = '${legacy ? LEGACY_DIST : `${CDN}onnxruntime-web@1.22.0/dist/`}';
+              if (${legacy}) ort.env.wasm.simd = false;
+              else ort.env.wasm.wasmBinary = data.wasm;
+              session = await ort.InferenceSession.create(data.model);
+              return postMessage({});
+            }
+            const input = new ort.Tensor('float32', data.input, data.dims);
+            const out = (await session.run({ [session.inputNames[0]]: input }))[session.outputNames[0]];
+            postMessage({ data: out.data, dims: out.dims });
+          } catch (error) { postMessage({ error: String(error) }); }
+        };`;
+      const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+      const ask = (message, transfer, limit = legacy ? 180000 : 30000) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Pembacaan terlalu lama.')), limit);
+        worker.onmessage = ({ data }) => { clearTimeout(timer); data.error ? reject(new Error(data.error)) : resolve(data); };
+        worker.onerror = () => { clearTimeout(timer); reject(new Error('Worker OCR gagal dijalankan.')); };
+        worker.postMessage(message, transfer || []);
+      });
+      return ask({ model, wasm }, [], legacy ? 300000 : 120000).then(() => ({ run: (input) => ask({ input: input.data, dims: input.dims }, [input.data.buffer]) }),
+        (error) => { worker.terminate(); throw error; });
+    }
+    async function createReader(model, wasm) {
+      const cores = navigator.hardwareConcurrency || 2;
+      const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      // Ponsel dan tablet: paling banyak 2 worker agar memori Safari/Chrome tidak habis.
+      const count = legacy || (APPLE_WEBKIT && phone) ? 1 : (navigator.deviceMemory || 4) <= 2 ? 1 : Math.min(phone ? 2 : 3, Math.max(2, cores - 1));
+      let workers = [];
+      try {
+        workers = await Promise.all(Array.from({ length: count }, () => startWorker(model, wasm)));
+      } catch (error) {
+        console.warn(error); // cadangan: baca di halaman utama, satu per satu
+        const session = await ort.InferenceSession.create(model);
+        workers = [{ run: async (input) => (await session.run({ [session.inputNames[0]]: input }))[session.outputNames[0]] }];
+      }
+      const idle = [...workers], waiting = [];
+      return {
+        async run(input) {
+          const worker = idle.pop() || await new Promise((resolve) => waiting.push(resolve));
+          try {
+            return await worker.run(input);
+          } finally {
+            const next = waiting.shift();
+            next ? next(worker) : idle.push(worker);
+          }
+        }
+      };
+    }
+    function getEngine() {
+      if (!enginePromise) enginePromise = (async () => {
+        const simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+        if (!simd && !legacy) await loadLegacyRuntime();
+        if (!window.ort) await loadLegacyRuntime();
+        download.done = 0;
+        const [det, rec, keys, wasm] = await Promise.all([
+          fetchAsset(MODEL_URL + 'ch_PP-OCRv4_det_infer.onnx'), fetchAsset(MODEL_URL + 'ch_PP-OCRv4_rec_infer.onnx'),
+          fetchAsset(MODEL_URL + 'ppocr_keys_v1.txt'), legacy ? null : fetchAsset(WASM_URL)]);
+        ort.env.wasm.numThreads = 1;
+        if (!legacy) ort.env.wasm.wasmBinary = wasm;
+        let detSession;
+        try {
+          detSession = await ort.InferenceSession.create(det);
+        } catch (error) {
+          if (legacy || !APPLE_WEBKIT) throw error;
+          console.warn(error); // mesin utama ditolak perangkat: pindah ke mesin cadangan
+          await loadLegacyRuntime();
+          detSession = await ort.InferenceSession.create(det);
+        }
+        const engine = {
+          det: detSession,
+          rec: await createReader(rec, wasm),
+          chars: ['', ...new TextDecoder().decode(keys).split('\n').filter((c) => c !== ''), ' ']
+        };
+        download.ready = true;
+        return engine;
+      })().catch((error) => { enginePromise = null; throw error; });
+      return enginePromise;
+    }
+    function downloadText() {
+      const percent = Math.min(99, Math.round((download.done / download.total) * 100));
+      return percent < 99 ? `Mengunduh mesin OCR: ${percent}% dari 27 MB (hanya sekali)` : 'Menyalakan mesin OCR…';
+    }
+    // Mulai mengunduh sejak halaman dibuka, selagi pengguna menyiapkan foto.
+    function prepareEngine() {
+      download.watcher = () => { if (!selectedKtpFile) setOcrStatus(`${downloadText()}. Anda sudah bisa memilih foto.`); };
+      getEngine().then(() => {
+        if (!selectedKtpFile) setOcrStatus('Mesin OCR siap. Silakan pilih atau foto KTP.');
+      }).catch((error) => {
+        if (!selectedKtpFile) setOcrStatus(`${error.message} Akan dicoba lagi saat foto dipilih.`, true);
+      });
+      for (const table of ['provinces', 'regencies', 'districts', 'villages']) regionTable(table).catch(() => {});
+    }
+
+    function toTensor(canvas, mean, std) {
+      const { width: w, height: h } = canvas;
+      const d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+      const out = new Float32Array(3 * w * h);
+      for (let c = 0; c < 3; c++) { // model memakai urutan BGR
+        for (let i = 0; i < w * h; i++) out[c * w * h + i] = (d[i * 4 + 2 - c] / 255 - mean[c]) / std[c];
+      }
+      canvas.width = canvas.height = 0; // kanvas sementara: segera lepaskan memorinya (penting di iOS)
+      return new ort.Tensor('float32', out, [1, 3, h, w]);
+    }
+    function resize(source, w, h) {
+      const c = makeCanvas(w, h), ctx = c.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, 0, 0, w, h);
+      return c;
+    }
+
+    // Temukan kotak-kotak teks pada kartu.
+    async function detectText(engine, card) {
+      const w = 960, h = 608;
+      const input = toTensor(resize(card, w, h), [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
+      const output = await engine.det.run({ [engine.det.inputNames[0]]: input });
+      const map = output[engine.det.outputNames[0]].data;
+      const seen = new Uint8Array(w * h), boxes = [], stack = [];
+      for (let start = 0; start < w * h; start++) {
+        if (seen[start] || map[start] < 0.3) continue;
+        let x0 = w, y0 = h, x1 = 0, y1 = 0, size = 0, score = 0;
+        stack.push(start); seen[start] = 1;
+        while (stack.length) {
+          const i = stack.pop(), x = i % w, y = (i - x) / w;
+          size++; score += map[i];
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+          for (const n of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+            if (n >= 0 && n < w * h && !seen[n] && map[n] >= 0.3) { seen[n] = 1; stack.push(n); }
+          }
+        }
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+        if (bh < 5 || bw < 6 || score / size < 0.5) continue;
+        const pad = (bw * bh * 1.6) / (2 * (bw + bh)); // kembalikan tepi huruf yang menyusut
+        const sx = card.width / w, sy = card.height / h;
+        const side = pad + bh * 0.2; // ruang ekstra agar huruf pertama/terakhir tidak terpotong
+        const left = Math.max(0, x0 - side) * sx, top = Math.max(0, y0 - pad) * sy;
+        boxes.push({ x: left, y: top, w: Math.min(w, x1 + side) * sx - left, h: Math.min(h, y1 + pad) * sy - top });
+      }
+      return boxes;
+    }
+
+    // Baca satu potongan baris; hasilnya teks dan tingkat keyakinan 0..1.
+    async function recognize(engine, source, box, digitsOnly = false, stretchX = 1) {
+      const width = Math.max(32, Math.round((box.w / box.h) * 48 * stretchX));
+      const crop = makeCanvas(width, 48), ctx = crop.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, box.x, box.y, box.w, box.h, 0, 0, width, 48);
+      const tensor = await engine.rec.run(toTensor(crop, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]));
+      const [, steps, classes] = tensor.dims;
+      const allowed = digitsOnly ? [0, ...engine.chars.map((c, i) => (/^\d$/.test(c) ? i : 0)).filter(Boolean)] : null;
+      let text = '', last = 0, total = 0, count = 0, weakest = 1;
+      const chars = [];
+      for (let t = 0; t < steps; t++) {
+        const offset = t * classes;
+        let best = 0;
+        if (allowed) { for (const i of allowed) if (tensor.data[offset + i] > tensor.data[offset + best]) best = i; }
+        else { for (let i = 1; i < classes; i++) if (tensor.data[offset + i] > tensor.data[offset + best]) best = i; }
+        if (best && best !== last) {
+          text += engine.chars[best];
+          chars.push({ c: engine.chars[best], x: box.x + ((t + 0.5) / steps) * box.w });
+          const p = tensor.data[offset + best];
+          total += p; count++; weakest = Math.min(weakest, p);
+        }
+        last = best;
+      }
+      return { chars, text: text.trim(), score: count ? total / count : 0, weakest: count ? weakest : 0 };
+    }
+
+    // Kanal warna paling terang: pola latar berwarna memudar, tinta hitam tetap gelap.
+    function inkImage(card) {
+      const gray = stretch(toGray(card, (r, g, b) => Math.max(r, g, b)));
+      return { gray, canvas: grayToCanvas(gray, card.width, card.height) };
+    }
+    // Model sering menghilangkan spasi; cari celah kosong yang selebar spasi pada gambar.
+    function findSpaces(ink, cardWidth, box) {
+      const x0 = Math.round(box.x), x1 = Math.round(box.x + box.w), y0 = Math.round(box.y), y1 = Math.round(box.y + box.h);
+      const values = [];
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) values.push(ink[y * cardWidth + x]);
+      values.sort((a, b) => a - b);
+      const dark = values[Math.floor(values.length * 0.02)], paper = values[Math.floor(values.length * 0.7)];
+      const limit = dark + (paper - dark) * 0.5;
+      const columns = [];
+      let top = y1, bottom = y0;
+      for (let x = x0; x < x1; x++) {
+        let n = 0;
+        for (let y = y0; y < y1; y++) if (ink[y * cardWidth + x] < limit) { n++; top = Math.min(top, y); bottom = Math.max(bottom, y); }
+        columns.push(n);
+      }
+      const gaps = [];
+      let start = -1;
+      columns.forEach((n, i) => {
+        if (n < 2) { if (start < 0) start = i; return; }
+        if (start > 0 && i - start > (bottom - top) * 0.27) gaps.push(x0 + (start + i) / 2);
+        start = -1;
+      });
+      return gaps;
+    }
+    function withSpaces(chars, gaps) {
+      let text = '';
+      chars.forEach((ch, i) => {
+        if (i && gaps.some((g) => g > chars[i - 1].x && g < ch.x)) text += ' ';
+        text += ch.c;
+      });
+      return text.replace(/\s+/g, ' ').trim();
+    }
+    // Baca sekali; baca ulang (versi tinta, diregangkan) hanya bila ragu atau rawan salah.
+    // Angka Romawi rapat (II, III) dibaca beberapa kali dengan regangan berbeda, lalu diambil suara terbanyak.
+    async function readBox(engine, card, ink, box, verify) {
+      const a = await recognize(engine, card, box, false, verify ? 1 : 0.75);
+      const reads = [a];
+      let best = a, sure = a.score > 0.97 && a.weakest > 0.85;
+      const noDot = /^\s*(JL|GG)(?!\.)/i.test(a.text); // singkatan alamat tanpa titik: titiknya mungkin terlewat
+      if (verify && (!sure || noDot || /II|GG|\bI\b/.test(a.text))) {
+        reads.push(await recognize(engine, ink.canvas, box, false, 1.6));
+        if (noDot || reads.some((r) => /II|\bI\b/.test(r.text))) {
+          reads.push(await recognize(engine, ink.canvas, box, false, 2.2), await recognize(engine, card, box, false, 1.4));
+        }
+        const tally = new Map();
+        for (const r of reads) {
+          const key = squash(r.text), entry = tally.get(key) || { n: 0, best: r };
+          entry.n++;
+          if (r.score > entry.best.score) entry.best = r;
+          tally.set(key, entry);
+        }
+        const top = [...tally.values()].sort((x, y) => y.n - x.n || y.best.score - x.best.score)[0];
+        best = top.best;
+        // Huruf sama tetapi salah satu bacaan memuat titik/koma: pakai yang memuatnya (titik kecil mudah terlewat).
+        const marks = (r) => (r.text.match(/[.,]/g) || []).length;
+        for (const r of reads) if (squash(r.text) === squash(best.text) && marks(r) > marks(best)) best = r;
+        // Bila bedanya hanya jumlah huruf I dan tidak ada suara mayoritas, pakai yang lebih lengkap.
+        const noI = (t) => squash(t).replace(/I+/g, 'I');
+        if (tally.size > 1 && top.n < 2 && reads.every((r) => noI(r.text) === noI(reads[0].text))) {
+          best = reads.reduce((x, y) => (y.text.length > x.text.length ? y : x));
+        }
+        sure = top.n * 2 > reads.length && best.score > 0.92 && best.weakest > 0.55;
+      }
+      const gaps = findSpaces(ink.gray, card.width, box);
+      const text = withSpaces(best.chars, gaps);
+      return { ...box, text, chars: best.chars, gaps, sure: sure && !/\bI{2,}\b/.test(text) }; // angka Romawi selalu diperiksa
+    }
+
+    // ===== Penafsiran berdasarkan posisi pada kartu =====
+    function toRows(boxes) {
+      const rows = [];
+      for (const box of [...boxes].sort((a, b) => (a.y + a.h / 2) - (b.y + b.h / 2))) {
+        const center = box.y + box.h / 2;
+        const row = rows.find((r) => Math.abs(r.center - center) < Math.min(r.h, box.h) * 0.5);
+        if (row) row.items.push(box); else rows.push({ center, h: box.h, items: [box] });
+      }
+      return rows.map((row) => {
+        const items = row.items.sort((a, b) => a.x - b.x);
+        const x = items[0].x, y = Math.min(...items.map((i) => i.y));
+        return {
+          text: items.map((i) => i.text).join(' ').replace(/：/g, ':').trim(), sure: items.every((i) => i.sure), items, x, y,
+          w: Math.max(...items.map((i) => i.x + i.w)) - x, h: Math.max(...items.map((i) => i.y + i.h)) - y
+        };
+      });
+    }
+    function parseRows(rows) {
+      const raw = {}, header = [];
+      let last = '';
+      for (const row of rows) {
+        const hit = matchLabel(row.text);
+        if (hit) {
+          if (!raw[hit.key]) raw[hit.key] = { text: hit.rest, sure: row.sure, box: row };
+          last = hit.key;
+        } else if (!raw.nik && row.y < CARD_H * 0.19) {
+          header.push(row);
+        } else if (['nama', 'alamat'].includes(last) && row.x > CARD_W * 0.2 && row.y - (raw[last].box.y + raw[last].box.h) < row.h * 0.6) {
+          const prev = raw[last], x = Math.min(prev.box.x, row.x); // sambungan baris kedua
+          raw[last] = { text: `${prev.text} ${row.text}`, sure: prev.sure && row.sure,
+            box: { x, y: prev.box.y, w: Math.max(prev.box.x + prev.box.w, row.x + row.w) - x, h: row.y + row.h - prev.box.y } };
+        }
+      }
+      return { raw, header };
+    }
+
+    // ===== Koreksi wilayah memakai daftar resmi =====
+    const regionCache = {};
+    function regionTable(name) {
+      if (!regionCache[name]) regionCache[name] = fetch(`${CDN}idn-area-data@4.0.1/data/${name}.csv`)
+        .then((r) => { if (!r.ok) throw new Error('Data wilayah gagal diunduh'); return r.text(); })
+        .then((csv) => csv.trim().split('\n').slice(1).map((line) => {
+          const cells = line.replace(/"/g, '').trim().split(',');
+          return { code: cells[0], parent: cells.length > 2 ? cells[1] : '', name: cells[cells.length - 1].toUpperCase() };
+        }))
+        .catch((error) => { delete regionCache[name]; throw error; });
+      return regionCache[name];
+    }
+    function matchRegion(read, list, label = (e) => e.name) {
+      const target = squash(read);
+      let best = null, score = Infinity;
+      for (const entry of list) {
+        const name = squash(label(entry));
+        if (Math.abs(name.length - target.length) > 4) continue;
+        const s = editDistance(target, name) / Math.max(name.length, target.length);
+        if (s < score) { score = s; best = entry; }
+      }
+      return target && score <= 0.25 ? { entry: best, name: label(best), exact: score === 0 } : null;
+    }
+    async function correctRegions(out) {
+      const apply = (key, hit) => { if (hit) out[key] = { ...out[key], value: hit.name, sure: hit.exact }; };
+      try {
+        const provinceName = (e) => e.name.replace('DAERAH KHUSUS IBUKOTA', 'DKI').replace('DAERAH ISTIMEWA', 'DI');
+        const province = matchRegion(out.provinsi.value.replace(/^PROVINSI\s*/, ''), await regionTable('provinces'), provinceName);
+        if (!province) return;
+        out.provinsi = { ...out.provinsi, value: `PROVINSI ${province.name}`, sure: province.exact };
+        const inside = async (table, parent) => (await regionTable(table)).filter((e) => e.parent === parent);
+        const jakarta = province.entry.code === '31';
+        const regency = matchRegion(out.kota.value, await inside('regencies', province.entry.code),
+          (e) => e.name.replace(' ADMINISTRASI', '').replace(jakarta ? /^KOTA / : /^$/, ''));
+        if (!regency) return;
+        apply('kota', regency);
+        const district = matchRegion(out.kecamatan.value, await inside('districts', regency.entry.code));
+        if (!district) return;
+        apply('kecamatan', district);
+        apply('desa', matchRegion(out.desa.value, await inside('villages', district.entry.code)));
+      } catch (error) {
+        console.warn(error); // tanpa daftar wilayah, hasil bacaan tetap dipakai apa adanya
+      }
+    }
+
+    // Semua nilai pada KTP rata kiri di kolom yang sama. Sisa tanda ":" yang terbaca sebagai huruf
+    // dan berada jauh di kiri kolom itu dibuang, tanpa menyentuh awalan nama seperti "I WAYAN".
+    function trimLeadingJunk(boxes) {
+      const starts = boxes.filter((b) => b.chars?.length).map((b) => b.chars[0].x).sort((a, b) => a - b);
+      if (starts.length < 4) return;
+      const column = starts[starts.length >> 1];
+      for (const box of boxes) {
+        let drop = 0;
+        while (drop < 2 && box.chars[drop] && box.chars.length - drop > 2 && box.chars[drop].x < column - box.h * 0.45
+          && /^([^A-Za-z0-9]|[Iil1|!jJ])$/.test(box.chars[drop].c)) drop++;
+        if (!drop) continue;
+        box.chars = box.chars.slice(drop);
+        box.text = withSpaces(box.chars, box.gaps);
+      }
+    }
+    // Bagian tanggal pada baris "Tempat/Tgl Lahir": ekor baris yang hanya berisi angka dan pemisah.
+    function dateBox(item) {
+      const chars = item.chars || [];
+      const digitLike = /[0-9OQDILZSGB|!]/i, dateLike = /[0-9OQDILZSGB|!\-\/.:\s]/i;
+      const norm = (c) => normalizeRaw(c.c);
+      let i = chars.length;
+      while (i > 0 && dateLike.test(norm(chars[i - 1]))) i--;
+      const tail = chars.slice(i);
+      if (tail.filter((c) => digitLike.test(norm(c))).length < 6) return null;
+      const x = Math.max(item.x, tail[0].x - (item.w / chars.length) * 0.8);
+      return { x, y: item.y, w: item.x + item.w - x, h: item.h };
+    }
+    const cityFrom = (s) => fixLetters(normalizeRaw(s).split(/,|\d{2}\s*[-\/.: ]\s*\d{2}/)[0]).replace(/[ .]+$/, '');
+
+    // ===== Alur pemindaian =====
+    async function scanKtp(runId) {
+      const card = warpCard(sourceCanvas, corners);
+      download.watcher = () => { if (runId === jobId) setOcrStatus(downloadText()); };
+      setOcrStatus(download.ready ? 'Meluruskan foto…' : downloadText());
+      const engine = await getEngine();
+      download.watcher = null;
+      if (runId !== jobId) throw new Error('dibatalkan');
+      setOcrStatus('Mencari baris teks pada kartu…');
+      const ink = inkImage(card);
+      const found = (await detectText(engine, card))
+        .filter((b) => !(b.x > CARD_W * 0.71 && b.y > CARD_H * 0.24)); // abaikan pas foto dan tanda tangan
+      // Kolom kiri (label) dibaca dulu, agar baris yang tidak dipakai formulir bisa dilewati.
+      const isLabel = (b) => b.x < CARD_W * 0.16;
+      const ordered = [...found.filter(isLabel), ...found.filter((b) => !isLabel(b))];
+      const boxes = [], unused = [];
+      const middle = (b) => b.y + b.h / 2;
+      const skipped = (box) => !isLabel(box) && unused.some((label) => Math.abs(middle(label) - middle(box)) < Math.min(label.h, box.h) * 0.45);
+      let finished = 0;
+      const read = async (box) => {
+        if (runId !== jobId) throw new Error('dibatalkan');
+        if (!skipped(box)) boxes.push(await readBox(engine, card, ink, box, !isLabel(box)));
+        setOcrStatus(`Membaca teks: ${Math.round((++finished / ordered.length) * 100)}%`);
+      };
+      await Promise.all(ordered.filter(isLabel).map(read));
+      for (const box of boxes) {
+        const key = matchLabel(box.text)?.key;
+        if (['agama', 'status', 'warga', 'berlaku'].includes(key) && box.w < CARD_W * 0.24) unused.push(box);
+      }
+      await Promise.all(ordered.filter((b) => !isLabel(b)).map(read));
+      trimLeadingJunk(boxes.filter((b) => !isLabel(b)));
+      const rows = toRows(boxes);
+      const { raw, header } = parseRows(rows);
+      const field = (key, clean) => {
+        const r = raw[key], value = r ? clean(r.text) : '';
+        return { value, sure: !!value && r.sure, box: r?.box };
+      };
+      const headerField = (pattern) => {
+        const row = header.find((r) => pattern.test(squash(r.text)));
+        return { value: row ? fixLetters(row.text) : '', sure: !!row?.sure, box: row };
+      };
+      const words = (s) => fixLetters(s);
+      const job = (s) => {
+        const read = fixLetters(s).replace(/\./g, '');
+        return closest(read, PEKERJAAN, 0.2) || read;
+      };
+      const out = {
+        nama: field('nama', words),
+        tempatLahir: field('ttl', cityFrom),
+        tanggalLahir: { value: '', sure: false, box: raw.ttl?.box },
+        gender: field('gender', (s) => { const g = squash(s.split(/G[O0]L/i)[0]); return /PEREM|PUAN/.test(g) ? 'Perempuan' : /LAK/.test(g) ? 'Laki-Laki' : ''; }),
+        jalan: field('alamat', fixAddress),
+        rtrw: field('rtrw', (s) => {
+          const m = fixDigits(s.replace(/\s/g, '')).match(/(\d{3})\/?(\d{3})/);
+          return m ? `${m[1]}/${m[2]}` : '';
+        }),
+        desa: field('desa', words),
+        kecamatan: field('kecamatan', words),
+        pekerjaan: field('pekerjaan', job),
+        kota: headerField(/^(KABUPATEN|KOTA|JAKARTA|KEPULAUAN)/),
+        provinsi: headerField(/^PR.V/)
+      };
+
+      // NIK: baca ulang khusus angka dari kedua versi gambar.
+      const nikRow = raw.nik?.box || rows.find((r) => fixDigits(squash(r.text)).replace(/\D/g, '').length >= 15);
+      const reads = [];
+      if (nikRow) {
+        const digits = nikRow.items.filter((i) => fixDigits(squash(i.text)).replace(/\D/g, '').length >= 8);
+        for (const box of digits) {
+          for (const source of [card, ink.canvas]) reads.push((await recognize(engine, source, box, true)).text);
+          reads.push(fixDigits(squash(box.text)));
+        }
+      }
+      if (/^\s*(JL|GG)(?!\.)/i.test(normalizeRaw(raw.alamat?.text || ''))) out.jalan.sure = false; // titik dipulihkan, minta dicek
+      // Tanggal lahir: suara dari teks baris, lalu dari bacaan khusus angka pada bagian tanggal saja.
+      const votes = new Map();
+      const vote = (d, weight = 1) => { if (d) votes.set(d, (votes.get(d) || 0) + weight); };
+      dateCandidates(raw.ttl?.text || '').slice(0, 2).forEach((d, n) => vote(d, n ? 0.5 : 1));
+      for (const item of raw.ttl?.box.items || []) {
+        const part = dateBox(item);
+        if (!part) continue;
+        for (const source of [card, ink.canvas]) {
+          for (const stretch of [1, 1.4]) vote(dateCandidates((await recognize(engine, source, part, true, stretch)).text)[0]);
+        }
+      }
+      const valid = reads.map((n) => n.slice(-16)).filter((n) => /^\d{16}$/.test(n));
+      const count = (n) => valid.filter((v) => v === n).length;
+      const pick = chooseIdentity([...new Set(valid)].map((value) => ({ value, count: count(value) })),
+        [...votes].map(([value, v]) => ({ value, votes: v })), out.gender.value);
+      let date = pick.date, dateSure = !!date && votes.get(date) >= 2 && !pick.mismatch, dateNote = '';
+      if (!date && pick.nik) {
+        date = dateFromNik(pick.nik);
+        if (date) dateNote = 'Tanggal tidak terbaca jelas, diisi dari digit NIK. Cocokkan dengan KTP';
+      } else if (date && pick.mismatch) {
+        dateNote = 'Tidak cocok dengan digit tanggal pada NIK, periksa keduanya';
+      }
+      out.tanggalLahir = { ...out.tanggalLahir, value: date, sure: dateSure, note: dateNote };
+      if (!out.gender.value && pick.nik) out.gender = { value: genderFromNik(pick.nik), sure: false, note: 'Diisi dari NIK. Cocokkan dengan KTP' };
+      out.nik = { value: pick.nik, box: nikRow, sure: count(pick.nik) >= 2 && !pick.problems.length && dateSure && !!out.gender.value && !out.gender.note };
+
+      setOcrStatus('Mencocokkan nama wilayah…');
+      await Promise.race([correctRegions(out), new Promise((resolve) => setTimeout(resolve, 8000))]);
+      const layoutValid = ['nama', 'ttl', 'gender', 'alamat', 'rtrw', 'kecamatan', 'pekerjaan'].filter((k) => raw[k]?.text).length >= 5
+        && !!(out.tanggalLahir.value || out.gender.value);
+      return { layoutOk: layoutValid, result: out, card, text: rows.map((r) => r.text).join('\n'), blurry: sharpness(ink.gray, card.width, card.height) < 60 };
+    }
+
+    function renderSummary() {
+      const values = [
+        ['NIK', $('nik').value], ['Nama lengkap', $('nama').value],
+        ['Tempat, tanggal lahir', $('ttl').value],
+        ['Jenis kelamin', document.querySelector('input[name="gender"]:checked')?.value || '-'],
+        ['Telepon', '+62 ' + $('phone').value], ['Pekerjaan', $('pekerjaan').value],
+        ['Alamat', $('alamat').value], ['Email', $('email').value],
+        ['Username', $('username').value], ['Koperasi', $('koperasi').value],
+        ['Nomor anggota', $('nomorAnggota').value || '-'], ['Status keanggotaan', $('jabatan').value]
+      ];
+      $('summary').innerHTML = values.map(([label, value]) => `<div class="summary-item"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`).join('');
+    }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    prepareEngine();
+  </script>
+</body>
+</html>
